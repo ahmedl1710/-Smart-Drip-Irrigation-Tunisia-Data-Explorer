@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Drip Irrigation — Tunisia Data Explorer</title>
+
+  <!-- Bootstrap 5.3 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- DataTables 1.13 + Bootstrap 5 -->
+  <link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+  <!-- ── Header ─────────────────────────────────────────────────────────── -->
+  <nav class="app-header d-flex align-items-center px-3">
+    <i class="bi bi-droplet-fill me-2 fs-5"></i>
+    <span class="fw-bold fs-6 me-auto">Smart Drip Irrigation — Tunisia Data Explorer</span>
+    <span class="formula-badge">W = 0.3T &minus; 0.2H + S<sub>f</sub></span>
+  </nav>
+
+  <!-- ── Main layout ────────────────────────────────────────────────────── -->
+  <div class="main-container">
+
+    <!-- ── LEFT: Map panel ──────────────────────────────────────────────── -->
+    <div class="map-panel">
+      <div id="map"></div>
+
+      <!-- Map legend -->
+      <div class="map-legend">
+        <div class="legend-title">Governorate Zones</div>
+        <div class="legend-item"><span class="dot" style="background:#27ae60"></span> North</div>
+        <div class="legend-item"><span class="dot" style="background:#f39c12"></span> Centre</div>
+        <div class="legend-item"><span class="dot" style="background:#e74c3c"></span> South</div>
+        <div class="legend-item"><span class="dot selected-dot"></span> Selected</div>
+      </div>
+    </div>
+
+    <!-- ── RIGHT: Controls + Data panel ────────────────────────────────── -->
+    <div class="data-panel" id="data-panel">
+
+      <!-- Placeholder: no region selected -->
+      <div id="placeholder" class="placeholder-state">
+        <i class="bi bi-map fs-1 mb-3" style="color:#c8e6c9"></i>
+        <p class="fw-semibold">Click a governorate on the map</p>
+        <p class="small text-muted">All 24 Tunisian governorates are available.<br>Southern zones are highlighted in red.</p>
+      </div>
+
+      <!-- Region info card -->
+      <div id="region-card" class="card shadow-sm mb-3 d-none">
+        <div class="card-body py-2 d-flex align-items-center gap-3">
+          <i class="bi bi-geo-alt-fill text-danger fs-4"></i>
+          <div>
+            <div class="fw-bold" id="region-name">—</div>
+            <small class="text-muted font-monospace" id="region-coords">—</small>
+          </div>
+          <span id="zone-badge" class="badge ms-auto">—</span>
+        </div>
+      </div>
+
+      <!-- Parameters card -->
+      <div id="params-card" class="card shadow-sm mb-3 d-none">
+        <div class="card-header-green">
+          <i class="bi bi-sliders me-2"></i>Query Parameters
+        </div>
+        <div class="card-body pb-2">
+          <div class="row g-2">
+            <div class="col-sm-6">
+              <label class="form-label label-sm">Start Date</label>
+              <input type="date" class="form-control form-control-sm" id="start-date" value="2024-01-01">
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label label-sm">End Date</label>
+              <input type="date" class="form-control form-control-sm" id="end-date" value="2024-12-31">
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label label-sm">Plant Type</label>
+              <select class="form-select form-select-sm" id="plant-type">
+                <option value="both">Both (Palm &amp; Olive)</option>
+                <option value="palm">Palm only</option>
+                <option value="olive">Olive only</option>
+              </select>
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label label-sm">Soil Type</label>
+              <select class="form-select form-select-sm" id="soil-type">
+                <option value="all">All soils</option>
+                <option value="sandy">Sandy (Sf = 10)</option>
+                <option value="loamy_sand">Loamy Sand (Sf = 7)</option>
+                <option value="sandy_loam">Sandy Loam (Sf = 5)</option>
+              </select>
+            </div>
+          </div>
+          <button id="btn-fetch" class="btn btn-success btn-sm w-100 mt-3">
+            <i class="bi bi-cloud-download me-2"></i>Fetch Data from Open-Meteo
+          </button>
+        </div>
+      </div>
+
+      <!-- Loading -->
+      <div id="loading" class="text-center py-4 d-none">
+        <div class="spinner-border text-success" role="status"></div>
+        <div class="mt-2 text-muted small">Fetching ERA5-Land data from Open-Meteo…</div>
+      </div>
+
+      <!-- Error alert -->
+      <div id="error-alert" class="alert alert-danger d-none py-2" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span id="error-msg"></span>
+      </div>
+
+      <!-- Stats row -->
+      <div id="stats-row" class="row g-2 mb-3 d-none">
+        <div class="col-3">
+          <div class="stat-card">
+            <div class="stat-value" id="stat-rows">—</div>
+            <div class="stat-label">Total Rows</div>
+          </div>
+        </div>
+        <div class="col-3">
+          <div class="stat-card">
+            <div class="stat-value text-success" id="stat-avg-water">—</div>
+            <div class="stat-label">Avg Water (L)</div>
+          </div>
+        </div>
+        <div class="col-3">
+          <div class="stat-card">
+            <div class="stat-value text-danger" id="stat-max-temp">—</div>
+            <div class="stat-label">Max Temp °C</div>
+          </div>
+        </div>
+        <div class="col-3">
+          <div class="stat-card">
+            <div class="stat-value text-primary" id="stat-min-temp">—</div>
+            <div class="stat-label">Min Temp °C</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Table container -->
+      <div id="table-container" class="d-none">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span class="fw-semibold small text-muted" id="table-title"></span>
+          <div class="d-flex gap-2">
+            <button id="btn-export-csv" class="btn btn-sm btn-outline-success">
+              <i class="bi bi-file-earmark-arrow-down me-1"></i>Export CSV
+            </button>
+            <button id="btn-append-main" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-plus-circle me-1"></i>Append to Main Dataset
+            </button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table id="data-table" class="table table-sm table-striped table-hover" style="width:100%">
+            <thead class="table-dark">
+              <tr>
+                <th>Date</th>
+                <th>Location</th>
+                <th>T Max</th>
+                <th>T Min</th>
+                <th>Humidity</th>
+                <th>Wind</th>
+                <th>Solar</th>
+                <th>Soil Type</th>
+                <th>Moisture</th>
+                <th>Plant</th>
+                <th>Stage</th>
+                <th>Water (L)</th>
+                <th>Freq/day</th>
+                <th>Irr. Time</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /data-panel -->
+  </div><!-- /main-container -->
+
+  <!-- Toast notification -->
+  <div class="position-fixed bottom-0 end-0 p-3" style="z-index:9999">
+    <div id="toast-success" class="toast align-items-center text-bg-success border-0" role="alert">
+      <div class="d-flex">
+        <div class="toast-body" id="toast-msg"></div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+  <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
